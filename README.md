@@ -1,3 +1,6 @@
+ชื่อ - นามสกุล นายธำรงชัย ฉาไธสง รหัสนักศึกษา 6714951013
+
+
 # Emotion Mood Room
 
 เว็บแอปตรวจจับอารมณ์จากใบหน้าผ่านกล้องเว็บแคม แล้วเปลี่ยนสีพื้นหลังและเพลงตามอารมณ์ที่ตรวจพบ
@@ -44,6 +47,18 @@ Chapter6/
 └── README.md
 ```
 
+
+
 ## ข้อจำกัด
 - ความแม่นยำขึ้นกับแสงและมุมหน้า อารมณ์ที่ใกล้กัน เช่น กลัวกับประหลาดใจ อาจสลับกันได้
 - ภาพจากกล้องประมวลผลในเครื่องเท่านั้น ไม่ถูกส่งออกไปที่ใด
+
+รูปภาพทดสอบ
+<img width="1080" height="2340" alt="Screenshot_20261218_133314_Chrome" src="https://github.com/user-attachments/assets/e95b8ad8-67eb-4aef-89b0-408c4fae2008" />
+<img width="1080" height="2340" alt="Screenshot_20261218_133322_Chrome" src="https://github.com/user-attachments/assets/4139f131-37c3-4512-b651-f6d184d861ed" />
+<img width="1080" height="2340" alt="Screenshot_20261218_133338_Chrome" src="https://github.com/user-attachments/assets/43b60c16-d20c-401f-9cb5-16afa2ac0a75" />
+<img width="1080" height="2340" alt="Screenshot_20261218_133350_Chrome" src="https://github.com/user-attachments/assets/5b6dc823-7c71-4156-afff-c58281566a6c" />
+<img width="1080" height="2340" alt="Screenshot_20261218_133303_Chrome" src="https://github.com/user-attachments/assets/690db157-063c-4d75-ac8f-60a2f0cf9bf4" />
+
+
+
