@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Emotion Mood Room - ตรวจอารมณ์จากใบหน้า</title>
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+<style>
+  :root { --bg: #2b2b3a; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; font-family: "Segoe UI", Tahoma, sans-serif;
+    background: var(--bg); color: #fff; transition: background 1.2s ease;
+    display: flex; flex-direction: column; align-items: center; padding: 24px 12px;
+  }
+  h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  .sub { opacity: .8; margin-bottom: 18px; }
+  .main { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; width: 100%; max-width: 960px; }
+  .cam { position: relative; width: 480px; max-width: 100%; aspect-ratio: 4/3; background: #000; border-radius: 16px; overflow: hidden; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+  video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  .panel { flex: 1; min-width: 260px; max-width: 400px; background: rgba(0,0,0,.28); border-radius: 16px; padding: 18px; }
+  #emoji { font-size: 4.5rem; line-height: 1; text-align: center; }
+  #label { text-align: center; font-size: 1.4rem; font-weight: 700; margin: 6px 0 14px; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: .9rem; }
+  .row span:first-child { width: 90px; }
+  .bar { flex: 1; height: 10px; background: rgba(255,255,255,.18); border-radius: 6px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: #fff; transition: width .15s linear; }
+  .pct { width: 42px; text-align: right; }
+  .controls { margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap; }
+  button { border: 0; border-radius: 10px; padding: 10px 18px; font-size: 1rem; cursor: pointer; background: #fff; color: #222; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { margin-top: 12px; font-size: .9rem; opacity: .85; min-height: 1.2em; }
+</style>
+</head>
+<body>
+  <h1>🎭 Emotion Mood Room</h1>
+  <div class="sub">ตรวจอารมณ์จากใบหน้า แล้วเปลี่ยนสีพื้นหลังและเพลงตามอารมณ์ (ประมวลผลในเบราว์เซอร์ ไม่ส่งภาพออกไปไหน)</div>
+
+  <div class="main">
+    <div class="cam">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="overlay"></canvas>
+    </div>
+
+    <div class="panel">
+      <div id="emoji">🙂</div>
+      <div id="label">รอเริ่มต้น</div>
+      <div id="bars"></div>
+      <div class="controls">
+        <button id="startBtn">▶ เริ่มใช้งาน</button>
+        <button id="muteBtn" disabled>🔊 เสียง: เปิด</button>
+      </div>
+      <div id="status"></div>
+    </div>
+  </div>
+
+<script>
+// ---------- การตั้งค่าอารมณ์: สี อีโมจิ และดนตรี ----------
+const EMOTIONS = {
+  happy:     { th: 'มีความสุข', emoji: '😄', bg: '#e6a81f', wave: 'triangle', tempo: 220, vol: .18, notes: [523.25, 587.33, 659.25, 783.99, 880.00] },
+  sad:       { th: 'เศร้า',     emoji: '😢', bg: '#2d4a7a', wave: 'sine',     tempo: 750, vol: .22, notes: [220.00, 261.63, 329.63, 440.00] },
+  angry:     { th: 'โกรธ',      emoji: '😠', bg: '#8f1d1d', wave: 'sawtooth', tempo: 170, vol: .10, notes: [82.41, 123.47, 164.81, 174.61] },
+  surprised: { th: 'ประหลาดใจ', emoji: '😲', bg: '#8a3fb5', wave: 'square',   tempo: 130, vol: .06, notes: [523.25, 587.33, 659.25, 739.99, 830.61] },
+  fearful:   { th: 'กลัว',      emoji: '😨', bg: '#2f4f4a', wave: 'sine',     tempo: 380, vol: .20, notes: [246.94, 293.66, 349.23, 415.30] },
+  disgusted: { th: 'รังเกียจ',  emoji: '🤢', bg: '#5f7a2a', wave: 'sawtooth', tempo: 480, vol: .07, notes: [130.81, 261.63, 369.99] },
+  neutral:   { th: 'ปกติ',      emoji: '😐', bg: '#3b3f58', wave: 'sine',     tempo: 650, vol: .16, notes: [261.63, 329.63, 392.00] },
+};
+const KEYS = Object.keys(EMOTIONS);
+const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+
+const $ = id => document.getElementById(id);
+const video = $('video'), overlay = $('overlay');
+const startBtn = $('startBtn'), muteBtn = $('muteBtn');
+const statusEl = $('status');
+
+// สร้างแถบแสดงเปอร์เซ็นต์ของแต่ละอารมณ์
+KEYS.forEach(k => {
+  $('bars').insertAdjacentHTML('beforeend',
+    `<div class="row"><span>${EMOTIONS[k].emoji} ${EMOTIONS[k].th}</span>
+     <div class="bar"><div id="bar-${k}"></div></div><span class="pct" id="pct-${k}">0%</span></div>`);
+});
+
+// ---------- ดนตรีด้วย Web Audio (สังเคราะห์เสียงเอง ไม่ต้องใช้ไฟล์เพลง) ----------
+let audioCtx = null, master = null, musicTimer = null, muted = false, currentEmotion = null;
+
+function initAudio() {
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  master = audioCtx.createGain();
+  master.gain.value = 0.8;
+  master.connect(audioCtx.destination);
+}
+
+function playNote(freq, wave, vol, durSec) {
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.type = wave;
+  osc.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + durSec);
+  osc.connect(g).connect(master);
+  osc.start(t);
+  osc.stop(t + durSec + 0.05);
+}
+
+function startMusic(key) {
+  stopMusic();
+  if (!audioCtx || !key) return;
+  const cfg = EMOTIONS[key];
+  let i = 0;
+  musicTimer = setInterval(() => {
+    if (muted) return;
+    // happy/neutral เล่นไล่โน้ตขึ้นลง ส่วนอารมณ์อื่นสุ่มโน้ตให้ดูไม่แน่นอน
+    const seq = (key === 'happy' || key === 'neutral' || key === 'sad');
+    const f = seq ? cfg.notes[i++ % cfg.notes.length]
+                  : cfg.notes[Math.floor(Math.random() * cfg.notes.length)];
+    playNote(f, cfg.wave, cfg.vol, cfg.tempo / 1000 * 1.6);
+  }, cfg.tempo);
+}
+function stopMusic() { if (musicTimer) clearInterval(musicTimer); musicTimer = null; }
+
+// ---------- อัปเดต UI เมื่ออารมณ์เปลี่ยน ----------
+function setEmotion(key) {
+  if (key === currentEmotion) return;
+  currentEmotion = key;
+  if (!key) {
+    $('emoji').textContent = '🔍'; $('label').textContent = 'ไม่พบใบหน้า';
+    stopMusic(); return;
+  }
+  const e = EMOTIONS[key];
+  document.documentElement.style.setProperty('--bg', e.bg);
+  $('emoji').textContent = e.emoji;
+  $('label').textContent = e.th;
+  startMusic(key);
+}
+
+// ---------- วนตรวจจับ ----------
+const HISTORY = 6;           // เฉลี่ยผลย้อนหลังหลายเฟรม เพื่อไม่ให้สีกระพริบ
+const history = [];
+const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+
+async function loop() {
+  try {
+    const det = await faceapi.detectSingleFace(video, opts).withFaceExpressions();
+    const ctx = overlay.getContext('2d');
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+    if (!det) {
+      history.length = 0;
+      KEYS.forEach(k => { $('bar-' + k).style.width = '0%'; $('pct-' + k).textContent = '0%'; });
+      setEmotion(null);
+    } else {
+      history.push(det.expressions);
+      if (history.length > HISTORY) history.shift();
+
+      const avg = {};
+      KEYS.forEach(k => avg[k] = history.reduce((s, h) => s + h[k], 0) / history.length);
+      const top = KEYS.reduce((a, b) => avg[a] > avg[b] ? a : b);
+
+      KEYS.forEach(k => {
+        const p = Math.round(avg[k] * 100);
+        $('bar-' + k).style.width = p + '%';
+        $('pct-' + k).textContent = p + '%';
+      });
+      setEmotion(top);
+
+      const b = det.detection.box;
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+      ctx.strokeRect(b.x, b.y, b.width, b.height);
+    }
+  } catch (err) {
+    console.error('Detection error:', err);
+  }
+  setTimeout(loop, 120);
+}
+
+// ---------- เริ่มต้น ----------
+startBtn.addEventListener('click', async () => {
+  startBtn.disabled = true;
+  try {
+    statusEl.textContent = 'กำลังโหลดโมเดล AI...';
+    await Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+      faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL),
+    ]);
+
+    statusEl.textContent = 'กำลังเปิดกล้อง...';
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+    video.srcObject = stream;
+    await new Promise(res => video.onloadedmetadata = res);
+    overlay.width = video.videoWidth;
+    overlay.height = video.videoHeight;
+
+    initAudio();
+    muteBtn.disabled = false;
+    statusEl.textContent = 'พร้อมแล้ว ลองยิ้ม ทำหน้าเศร้า หรือทำหน้าตกใจดู!';
+    loop();
+  } catch (err) {
+    console.error(err);
+    startBtn.disabled = false;
+    statusEl.textContent = err.name === 'NotAllowedError'
+      ? 'ไม่ได้รับอนุญาตให้ใช้กล้อง กรุณากดอนุญาตแล้วลองใหม่'
+      : 'เกิดข้อผิดพลาด: ' + err.message + ' (ต้องเปิดผ่าน http://localhost หรือ https)';
+  }
+});
+
+muteBtn.addEventListener('click', () => {
+  muted = !muted;
+  muteBtn.textContent = muted ? '🔇 เสียง: ปิด' : '🔊 เสียง: เปิด';
+  if (!muted && audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+});
+</script>
+</body>
+</html>
